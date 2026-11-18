@@ -6,7 +6,7 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -85,9 +85,8 @@ class ResultStore:
         paths = self.paths(part)
         try:
             manifest = RunManifest.model_validate_json(paths.manifest_path.read_bytes())
-            if (
-                manifest.status != RunStatus.SUCCEEDED
-                or manifest.fingerprint != self.fingerprint(part, options)
+            if manifest.status != RunStatus.SUCCEEDED or manifest.fingerprint != self.fingerprint(
+                part, options
             ):
                 return None
             expected = {
@@ -120,8 +119,7 @@ class ResultStore:
         existing = [path.name for path in (paths.srt_path, paths.transcript_path) if path.exists()]
         if existing:
             raise OutputExistsError(
-                f"输出已存在或参数已变化：{', '.join(existing)}；"
-                "确认重新生成时请使用 --overwrite"
+                f"输出已存在或参数已变化：{', '.join(existing)}；确认重新生成时请使用 --overwrite"
             )
 
     def save_success(
@@ -137,7 +135,7 @@ class ResultStore:
         self.guard_outputs(part, options)
         paths = self.paths(part)
         paths.video_dir.mkdir(parents=True, exist_ok=True)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         run_duration_ms = 0
         if started_at is not None:
             run_duration_ms = max(0, int((now - started_at).total_seconds() * 1000))
@@ -201,7 +199,7 @@ class ResultStore:
     ) -> Path:
         paths = self.paths(part)
         paths.video_dir.mkdir(parents=True, exist_ok=True)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         duration_ms = 0
         if started_at is not None:
             duration_ms = max(0, int((now - started_at).total_seconds() * 1000))
@@ -216,9 +214,7 @@ class ResultStore:
             error_code=code,
             error_message=message,
         )
-        descriptor, temp_name = tempfile.mkstemp(
-            dir=paths.video_dir, prefix=".run-", suffix=".tmp"
-        )
+        descriptor, temp_name = tempfile.mkstemp(dir=paths.video_dir, prefix=".run-", suffix=".tmp")
         try:
             with os.fdopen(descriptor, "wb") as temp_file:
                 temp_file.write(_json_bytes(manifest))

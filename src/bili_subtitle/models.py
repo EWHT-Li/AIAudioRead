@@ -99,9 +99,16 @@ class VideoRef(BaseModel):
 class SubtitleTrack(BaseModel):
     language: str
     kind: TrackKind
-    url: str
+    url: str | None = None
+    data: str | None = None
     extension: str = "json"
     name: str | None = None
+
+    @model_validator(mode="after")
+    def validate_source(self) -> SubtitleTrack:
+        if self.url is None and self.data is None:
+            raise ValueError("subtitle track requires url or embedded data")
+        return self
 
 
 class VideoInfo(BaseModel):

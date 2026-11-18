@@ -98,9 +98,7 @@ def test_extract_maps_cuda_defaults_and_page_override(
     assert options.asr_mode == AsrMode.AUTO
 
 
-def test_extract_returns_nonzero_for_partial_failure(
-    monkeypatch: Any, video_part: Any
-) -> None:
+def test_extract_returns_nonzero_for_partial_failure(monkeypatch: Any, video_part: Any) -> None:
     class Pipeline:
         def extract(self, ref: VideoRef, options: Any) -> BatchResult:
             return BatchResult(

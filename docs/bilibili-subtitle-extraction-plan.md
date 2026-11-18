@@ -1,6 +1,6 @@
 # B 站视频字幕提取与语音转写：MVP 能力及技术方案
 
-> 状态：选型与核心流程已确定，可进入实现；当前尚未编写功能代码。
+> 状态：MVP 代码已实现并通过本地自动化验证；真实 B 站只读探测已验证。完整 ASR 媒体闭环需在安装 FFmpeg 并下载模型后继续进行实音验证。
 
 ## 1. 能力定义
 
@@ -233,9 +233,8 @@ URL / BV
 pyproject.toml
 uv.lock
 src/bili_subtitle/
-├── cli.py              # inspect/extract、参数、退出码
-├── config.py           # CLI/环境配置、设备与路径
-├── models.py           # VideoRef、VideoPart、Track、Segment、结果
+├── cli.py              # inspect/extract、参数、配置组装、退出码
+├── models.py           # VideoRef、VideoPart、Track、Segment、配置与结果
 ├── extractor.py        # yt-dlp 协议及实现
 ├── selector.py         # 语言、字幕来源和 ASR 分支决策
 ├── subtitles.py        # 原字幕解析与时间轴校验
@@ -382,4 +381,23 @@ ASR 的字错率阈值目前不虚构固定数字：先用目标视频类型建�
 5. **编排与恢复**：多分 P、状态、退出码、重试、幂等、取消。
 6. **真实验证**：四类样本、人工质量抽查、Windows 运行说明。
 
-**交接结论：没有阻塞实现的产品决策，可以直接进入 MVP 开发。** CUDA 环境和更高质量模型属于可选运行配置；ASR 准确率通过真实样本评估，不影响先完成上述核心功能和用户旅程。
+**实现交接：** 上述核心功能和用户旅程已形成可运行的本地 CLI。CUDA 环境和更高质量模型属于可选运行配置；ASR 准确率仍需通过目标视频样本评估。
+
+## 10. 当前实现与验证证据
+
+已落地 `inspect`、`extract`、原字幕/内嵌 SRT 提取、ASR 降级、多分 P、原子输出、结果复用、失败清单和取消清理。B 站适配器会忽略 yt-dlp 返回的 `danmaku`，并支持其直接放在 `data` 字段中的 SRT；`ai-*` 字幕会标记为平台自动字幕。
+
+已执行并通过：
+
+```powershell
+uv run pytest --cov=bili_subtitle --cov-report=term-missing
+# 58 passed，总覆盖率 86.62%
+
+uv run ruff check .
+uv run mypy src
+uv run bili-subtitle inspect BV1GJ411x7h7
+```
+
+真实只读探测已成功取得公开视频元数据；faster-whisper CPU 前置检查通过。还验证了无字幕且禁止 ASR 时返回 `NO_SUBTITLE`，以及默认 ASR 在 FFmpeg 缺失时于下载音频前返回 `FFMPEG_NOT_FOUND`。
+
+当前机器尚未安装 FFmpeg，也未下载 Whisper 模型，因此**真实音频下载 → FFmpeg 转码 → 模型转写的完整闭环尚未实测**。使用前需安装 FFmpeg 并确认 `ffmpeg -version` 可用；首次 ASR 还需联网下载所选模型。真实原字幕样本和 ASR 准确率也应在目标视频上继续验收。

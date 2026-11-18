@@ -1,9 +1,9 @@
 import pytest
+from conftest import make_track
 
 from bili_subtitle.errors import SubtitleSelectionError
 from bili_subtitle.models import TrackKind, VideoPart
 from bili_subtitle.selector import select_subtitle
-from conftest import make_track
 
 
 def test_manual_chinese_subtitle_has_priority(video_part: VideoPart) -> None:

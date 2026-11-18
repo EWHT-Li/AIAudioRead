@@ -16,9 +16,7 @@ def test_missing_ffmpeg_fails_preflight(monkeypatch: pytest.MonkeyPatch) -> None
     assert error.value.code == "FFMPEG_NOT_FOUND"
 
 
-def test_conversion_uses_mono_16khz_pcm(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_conversion_uses_mono_16khz_pcm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     commands: list[list[str]] = []
 
     def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:

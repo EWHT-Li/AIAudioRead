@@ -64,9 +64,7 @@ def test_tampered_output_is_not_reused(tmp_path: Path, video_part: VideoPart) ->
     assert store.find_reusable(video_part, options) is None
 
 
-def test_failed_run_can_be_retried_without_overwrite(
-    tmp_path: Path, video_part: VideoPart
-) -> None:
+def test_failed_run_can_be_retried_without_overwrite(tmp_path: Path, video_part: VideoPart) -> None:
     store = ResultStore(tmp_path)
     options = ExtractionOptions()
 
@@ -78,9 +76,7 @@ def test_failed_run_can_be_retried_without_overwrite(
     assert saved.srt_path.exists()
 
 
-def test_partial_output_requires_explicit_overwrite(
-    tmp_path: Path, video_part: VideoPart
-) -> None:
+def test_partial_output_requires_explicit_overwrite(tmp_path: Path, video_part: VideoPart) -> None:
     store = ResultStore(tmp_path)
     options = ExtractionOptions()
     paths = store.paths(video_part)

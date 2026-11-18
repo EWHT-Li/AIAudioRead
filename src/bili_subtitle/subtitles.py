@@ -4,7 +4,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from pydantic import ValidationError
@@ -85,10 +85,7 @@ def _timestamp_ms(value: str) -> int:
     seconds = int(match.group("seconds"))
     if minutes >= 60 or seconds >= 60:
         raise ValueError(f"invalid timestamp: {value}")
-    return (
-        ((hours * 60 + minutes) * 60 + seconds) * 1000
-        + int(match.group("milliseconds"))
-    )
+    return ((hours * 60 + minutes) * 60 + seconds) * 1000 + int(match.group("milliseconds"))
 
 
 def _parse_timed_text(content: str) -> ParsedSubtitle:

@@ -15,9 +15,7 @@ def test_parse_bvid_defaults_to_first_page() -> None:
 
 
 def test_parse_video_url_preserves_explicit_page() -> None:
-    ref = VideoRef.parse(
-        "https://www.bilibili.com/video/BV1ab411c7XY/?p=3&spm_id_from=333.999"
-    )
+    ref = VideoRef.parse("https://www.bilibili.com/video/BV1ab411c7XY/?p=3&spm_id_from=333.999")
 
     assert ref.page == 3
     assert ref.page_was_explicit is True

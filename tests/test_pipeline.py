@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
+from conftest import make_track
 
 from bili_subtitle.errors import SubtitleDownloadError
 from bili_subtitle.models import (
@@ -18,8 +18,6 @@ from bili_subtitle.models import (
 )
 from bili_subtitle.pipeline import ExtractionPipeline
 from bili_subtitle.storage import ResultStore
-from conftest import make_track
-
 
 RAW_SUBTITLE = json.dumps(
     {"body": [{"from": 0, "to": 1.5, "content": "原字幕"}]}, ensure_ascii=False
@@ -70,9 +68,11 @@ class FakeRecognizer:
     def __init__(self, segments: list[Segment] | None = None) -> None:
         self.preflight_calls = 0
         self.transcribe_calls = 0
-        self.segments = segments if segments is not None else [
-            Segment(index=1, start_ms=0, end_ms=1500, text="识别字幕")
-        ]
+        self.segments = (
+            segments
+            if segments is not None
+            else [Segment(index=1, start_ms=0, end_ms=1500, text="识别字幕")]
+        )
 
     def preflight(self) -> None:
         self.preflight_calls += 1
@@ -124,9 +124,7 @@ def test_existing_subtitle_never_invokes_asr(tmp_path: Path, video_part: VideoPa
     assert recognizer.transcribe_calls == 0
 
 
-def test_missing_subtitle_runs_audio_pipeline_once(
-    tmp_path: Path, video_part: VideoPart
-) -> None:
+def test_missing_subtitle_runs_audio_pipeline_once(tmp_path: Path, video_part: VideoPart) -> None:
     pipeline, extractor, converter, recognizer = make_pipeline(tmp_path, [video_part])
 
     result = pipeline.extract(VideoRef.parse(video_part.bvid), options(tmp_path))
@@ -221,9 +219,7 @@ def test_multi_page_failure_is_isolated(tmp_path: Path, video_part: VideoPart) -
 
     pipeline.extractor.download_subtitle = fail_second_subtitle  # type: ignore[method-assign]
 
-    result = pipeline.extract(
-        VideoRef.parse(video_part.bvid), options(tmp_path, all_pages=True)
-    )
+    result = pipeline.extract(VideoRef.parse(video_part.bvid), options(tmp_path, all_pages=True))
 
     assert [item.status for item in result.results] == [RunStatus.SUCCEEDED, RunStatus.FAILED]
     assert result.status == RunStatus.PARTIAL_SUCCESS

@@ -2,11 +2,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import make_track
 
 from bili_subtitle.errors import ExtractorError
 from bili_subtitle.extractor import BilibiliExtractor
 from bili_subtitle.models import TrackKind, VideoRef
-from conftest import make_track
 
 
 class FakeYdl:
@@ -51,9 +51,7 @@ def playlist_info() -> dict[str, Any]:
                 "title": "第一集",
                 "duration": 1.25,
                 "webpage_url": "https://www.bilibili.com/video/BV1ab411c7XY/?p=1",
-                "subtitles": {
-                    "zh-CN": [{"url": "https://example.test/zh.json", "ext": "json"}]
-                },
+                "subtitles": {"zh-CN": [{"url": "https://example.test/zh.json", "ext": "json"}]},
                 "automatic_captions": {},
             },
             {
@@ -118,10 +116,32 @@ def test_metadata_error_has_a_specific_stage() -> None:
     assert error.value.stage == "metadata"
 
 
+def test_embedded_srt_is_used_and_danmaku_is_ignored() -> None:
+    srt = "1\n00:00:00,000 --> 00:00:01,000\n内嵌字幕\n"
+    info = {
+        "id": "BV1ab411c7XY",
+        "title": "内嵌字幕视频",
+        "duration": 1,
+        "subtitles": {
+            "danmaku": [{"url": "https://example.test/danmaku.xml", "ext": "xml"}],
+            "ai-zh": [{"data": srt, "ext": "srt"}],
+        },
+        "automatic_captions": {},
+    }
+    extractor = BilibiliExtractor(ydl_factory=lambda options: FakeYdl(info))
+
+    video = extractor.fetch_metadata(VideoRef.parse("BV1ab411c7XY"))
+
+    assert len(video.parts[0].tracks) == 1
+    track = video.parts[0].tracks[0]
+    assert track.language == "ai-zh"
+    assert track.kind == TrackKind.AUTOMATIC
+    assert track.data == srt
+    assert extractor.download_subtitle(track).data == srt.encode()
+
+
 def test_subtitle_download_returns_raw_content() -> None:
-    extractor = BilibiliExtractor(
-        ydl_factory=lambda options: FakeYdl({}, subtitle=b'{"body": []}')
-    )
+    extractor = BilibiliExtractor(ydl_factory=lambda options: FakeYdl({}, subtitle=b'{"body": []}'))
 
     raw = extractor.download_subtitle(make_track())
 
