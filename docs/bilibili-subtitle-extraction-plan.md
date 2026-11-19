@@ -1,6 +1,6 @@
 # B 站视频字幕提取与语音转写：MVP 能力及技术方案
 
-> 状态：MVP 代码已实现并通过本地自动化验证；真实 B 站只读探测已验证。完整 ASR 媒体闭环需在安装 FFmpeg 并下载模型后继续进行实音验证。
+> 状态：MVP 代码已实现并通过本地自动化验证；真实 B 站只读探测已验证。FFmpeg 已安装并通过实际音频转码测试；完整 ASR 闭环需在下载模型后继续进行实音验证。
 
 ## 1. 能力定义
 
@@ -400,4 +400,6 @@ uv run bili-subtitle inspect BV1GJ411x7h7
 
 真实只读探测已成功取得公开视频元数据；faster-whisper CPU 前置检查通过。还验证了无字幕且禁止 ASR 时返回 `NO_SUBTITLE`，以及默认 ASR 在 FFmpeg 缺失时于下载音频前返回 `FFMPEG_NOT_FOUND`。
 
-当前机器尚未安装 FFmpeg，也未下载 Whisper 模型，因此**真实音频下载 → FFmpeg 转码 → 模型转写的完整闭环尚未实测**。使用前需安装 FFmpeg 并确认 `ffmpeg -version` 可用；首次 ASR 还需联网下载所选模型。真实原字幕样本和 ASR 准确率也应在目标视频上继续验收。
+FFmpeg 9.0.2 已安装到 `D:\ALiSoft\Program\FFmpeg`，安装包 SHA-256 校验通过，实际生成的测试 WAV 经 ffprobe 验证为 16 kHz、单声道，项目 `FFmpegConverter.preflight()` 也已通过。`D:\ALiSoft\Program\FFmpeg\bin` 已加入当前用户 PATH，已打开的终端需重新打开才能直接识别 `ffmpeg`。
+
+Whisper 模型尚未下载，因此**真实 B 站音频下载 → FFmpeg 转码 → 模型转写的完整闭环尚未实测**。首次 ASR 需联网下载所选模型；真实原字幕样本和 ASR 准确率也应在目标视频上继续验收。
