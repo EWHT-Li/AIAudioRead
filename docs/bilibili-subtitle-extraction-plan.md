@@ -1,6 +1,6 @@
 # B 站视频字幕提取与语音转写：MVP 能力及技术方案
 
-> 状态：MVP 代码已实现并通过本地自动化验证；真实 B 站只读探测已验证。FFmpeg 已安装并通过实际音频转码测试；完整 ASR 闭环需在下载模型后继续进行实音验证。
+> 状态：MVP 代码已实现并通过本地自动化验证；真实 B 站只读探测及“音轨下载 → FFmpeg 转码 → faster-whisper 转写 → SRT/JSON”完整闭环均已实测通过。
 
 ## 1. 能力定义
 
@@ -191,6 +191,7 @@ uv run bili-subtitle extract <URL-or-BV> --asr-mode only `
 | B 站适配 | **yt-dlp Python API** | 统一处理元数据、分 P、字幕和音频，隔离外部网站变化 |
 | 音频工具 | **FFmpeg，直接 subprocess 调用** | 参数透明、易诊断；只有 ASR 链路需要，不用额外 Python 包装库 |
 | ASR | **faster-whisper / CTranslate2** | 本地运行、分段时间戳、VAD、CPU/GPU 均可 |
+| 音频解码兼容 | **PyAV `>=11,<19`** | faster-whisper 1.2.1 仍调用 `metadata_errors`；PyAV 19 已移除该参数，因此锁定兼容大版本 |
 | 默认 ASR 配置 | **CPU + small + int8** | 作为无 CUDA 环境的可运行基线，不承诺最佳中文准确率；后续用真实样本评估是否调整默认模型 |
 | 高质量配置 | **CUDA + large-v3 + float16** | 用户显式选择；启动时验证 CUDA runtime，失败不自动换设备后继续冒充原配置 |
 | 转写参数 | `beam_size=5`、`vad_filter=True`、`word_timestamps=False` | 满足段级时间轴并控制首版复杂度；语言默认自动检测，可用 `--lang` 指定 |
@@ -202,7 +203,7 @@ uv run bili-subtitle extract <URL-or-BV> --asr-mode only `
 
 ### 4.1 依赖边界
 
-直接运行依赖只保留：`yt-dlp`、`faster-whisper`、`typer`、`rich`、`pydantic`。FFmpeg 是独立外部程序。开发依赖为 `pytest`、`pytest-cov`、`ruff`、`mypy`。
+直接运行依赖只保留：`yt-dlp`、`faster-whisper`、`av`、`typer`、`rich`、`pydantic`。其中 `av` 显式限制为 `>=11,<19`，避免 faster-whisper 1.2.1 与 PyAV 19 的音频解码接口不兼容。FFmpeg 是独立外部程序。开发依赖为 `pytest`、`pytest-cov`、`ruff`、`mypy`。
 
 首版不引入 FastAPI、SQLAlchemy、Alembic、Celery、Redis、Docker 或前端依赖；它们不解决当前核心链路问题。CUDA/cuDNN 的安装方式单独写入运行文档，不把特定本机 DLL 路径写进项目。
 
@@ -391,7 +392,7 @@ ASR 的字错率阈值目前不虚构固定数字：先用目标视频类型建�
 
 ```powershell
 uv run pytest --cov=bili_subtitle --cov-report=term-missing
-# 58 passed，总覆盖率 86.62%
+# 59 passed，总覆盖率 86.62%
 
 uv run ruff check .
 uv run mypy src
@@ -402,4 +403,6 @@ uv run bili-subtitle inspect BV1GJ411x7h7
 
 FFmpeg 9.0.2 已安装到 `D:\ALiSoft\Program\FFmpeg`，安装包 SHA-256 校验通过，实际生成的测试 WAV 经 ffprobe 验证为 16 kHz、单声道，项目 `FFmpegConverter.preflight()` 也已通过。`D:\ALiSoft\Program\FFmpeg\bin` 已加入当前用户 PATH，已打开的终端需重新打开才能直接识别 `ffmpeg`。
 
-Whisper 模型尚未下载，因此**真实 B 站音频下载 → FFmpeg 转码 → 模型转写的完整闭环尚未实测**。首次 ASR 需联网下载所选模型；真实原字幕样本和 ASR 准确率也应在目标视频上继续验收。
+真实完整闭环已使用 `BV1AJen6SEVQ` 第 1 分 P 验证：视频时长 118.677 秒，无可用字幕，程序完成音轨下载、FFmpeg 转码和 faster-whisper `small`/CPU 转写，最终生成 22 个有效英文字幕段，末段结束于 117.920 秒，结果位于 `output/BV1AJen6SEVQ/`。该视频标题为中文但语音主要为英文；强制 `--lang zh` 会产生明显误识别，最终使用 `--lang en` 才得到连贯结果，因此实际使用时应按语音而非标题选择语言，或省略 `--lang` 让引擎自动检测。
+
+测试时官方 Hugging Face 地址连接超时，单次命令通过 `HF_ENDPOINT=https://hf-mirror.com` 下载模型，缓存于 Git 忽略的 `models/`。依赖回归测试同时覆盖了 PyAV 音频解码兼容性。真实原字幕样本及更大范围 ASR 准确率仍应继续验收。

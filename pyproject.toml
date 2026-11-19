@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Extract Bilibili subtitles with local ASR fallback"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "av>=11,<19",
     "faster-whisper>=1.2,<2",
     "pydantic>=2.12,<3",
     "rich>=14,<15",
