@@ -83,7 +83,7 @@ def test_markdown_aggregates_metadata_and_body(video_part: VideoPart) -> None:
     assert "00:00:12.000" in markdown
     assert "faster-whisper" in markdown
     assert "small / cpu" in markdown
-    assert "字幕段数：4" in markdown
+    assert "**字幕段数**：4" in markdown
     assert "Welcome to agentic AI." in markdown
     assert "A new section starts here." in markdown
     assert "未做语义润色" in markdown
@@ -93,7 +93,7 @@ def test_markdown_aggregates_metadata_and_body(video_part: VideoPart) -> None:
 def test_optional_paragraph_timestamps(video_part: VideoPart) -> None:
     markdown = compose_markdown(make_transcript(video_part), include_timestamps=True)
 
-    assert "[00:00:00]" in markdown
+    assert "[00:00:00" in markdown
 
 
 def test_compose_file_writes_next_to_json_and_protects_output(
@@ -137,4 +137,4 @@ def test_compose_cli_generates_markdown(tmp_path: Path, video_part: VideoPart) -
 
     assert result.exit_code == 0
     assert output_path.exists()
-    assert "[00:00:00]" in output_path.read_text(encoding="utf-8")
+    assert "[00:00:00" in output_path.read_text(encoding="utf-8")

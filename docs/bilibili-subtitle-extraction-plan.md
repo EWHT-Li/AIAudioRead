@@ -20,7 +20,7 @@
 ### 1.2 MVP 范围
 
 - 支持标准 B 站视频 URL、BV 号、`?p=N` 和显式全分 P 处理。
-- 提供元数据/字幕轨查看命令和提取命令。
+- 提供元数据/字幕轨查看命令、提取命令和 JSON 文字稿聚合命令。
 - 支持人工字幕、平台自动字幕、本地 ASR 三种来源。
 - 默认输出 SRT、转写 JSON、运行清单 JSON。
 - 支持中文优先及显式语言选择。
@@ -118,6 +118,16 @@ uv run bili-subtitle extract "https://www.bilibili.com/video/BV..." --all-pages
 - Ctrl-C：停止当前任务，不再处理后续分 P，清理临时文件，退出码 130。
 - 最终结果以完整运行清单为完成标志；只有半个 SRT/JSON 文件时不能视为成功。
 
+### 2.6 旅程 F：将结果 JSON 聚合为文字稿
+
+用户执行：
+
+```bash
+uv run bili-subtitle compose "output/BV.../p001.json"
+```
+
+系统读取并校验结果 JSON，聚合标题、BV 号、分 P、时长、字幕来源、语言、模型和段数，按约 30 秒将相邻字幕合并成段落，默认在旁边生成 `p001.transcript.md`。可通过 `--paragraph-seconds` 调整段落时长、`--timestamps` 保留每段起止时间、`--output` 指定路径；已有文件需要 `--overwrite` 才会覆盖。该步骤只合并和排版，不做翻译或语义润色。
+
 ## 3. 功能清单与状态契约
 
 ### 3.1 核心功能
@@ -133,6 +143,7 @@ uv run bili-subtitle extract "https://www.bilibili.com/video/BV..." --all-pages
 | F-07 | 输出与追溯 | SRT + Transcript JSON + RunManifest，原子落盘 |
 | F-08 | 重试与幂等 | 有限网络重试；相同完整结果跳过；参数变化要求覆盖确认 |
 | F-09 | 诊断与取消 | 分阶段错误、脱敏日志、退出码、Ctrl-C 清理 |
+| F-10 | 文字稿聚合 | 校验结果 JSON，聚合关键元数据，按时间/静音分段并输出 Markdown |
 
 ### 3.2 单分 P 状态
 
@@ -169,6 +180,10 @@ uv run bili-subtitle extract <URL-or-BV> --asr-mode only
 # CUDA 高质量配置
 uv run bili-subtitle extract <URL-or-BV> --asr-mode only `
   --device cuda --model large-v3 --compute-type float16
+
+# 将结果 JSON 聚合为文字稿，可调整段落并保留时间
+uv run bili-subtitle compose output/BV.../p001.json
+uv run bili-subtitle compose output/BV.../p001.json --paragraph-seconds 45 --timestamps
 ```
 
 `--asr-mode` 固定为：
@@ -234,7 +249,8 @@ URL / BV
 pyproject.toml
 uv.lock
 src/bili_subtitle/
-├── cli.py              # inspect/extract、参数、配置组装、退出码
+├── cli.py              # inspect/extract/compose、参数、配置组装、退出码
+├── compose.py          # 结果 JSON 校验、关键字段与正文聚合、Markdown 输出
 ├── models.py           # VideoRef、VideoPart、Track、Segment、配置与结果
 ├── extractor.py        # yt-dlp 协议及实现
 ├── selector.py         # 语言、字幕来源和 ASR 分支决策
@@ -386,13 +402,13 @@ ASR 的字错率阈值目前不虚构固定数字：先用目标视频类型建�
 
 ## 10. 当前实现与验证证据
 
-已落地 `inspect`、`extract`、原字幕/内嵌 SRT 提取、ASR 降级、多分 P、原子输出、结果复用、失败清单和取消清理。B 站适配器会忽略 yt-dlp 返回的 `danmaku`，并支持其直接放在 `data` 字段中的 SRT；`ai-*` 字幕会标记为平台自动字幕。
+已落地 `inspect`、`extract`、`compose`、原字幕/内嵌 SRT 提取、ASR 降级、多分 P、原子输出、结果复用、失败清单、取消清理和 Markdown 文字稿聚合。B 站适配器会忽略 yt-dlp 返回的 `danmaku`，并支持其直接放在 `data` 字段中的 SRT；`ai-*` 字幕会标记为平台自动字幕。
 
 已执行并通过：
 
 ```powershell
 uv run pytest --cov=bili_subtitle --cov-report=term-missing
-# 59 passed，总覆盖率 86.62%
+# 67 passed，总覆盖率 86.66%
 
 uv run ruff check .
 uv run mypy src
@@ -403,6 +419,6 @@ uv run bili-subtitle inspect BV1GJ411x7h7
 
 FFmpeg 9.0.2 已安装到 `D:\ALiSoft\Program\FFmpeg`，安装包 SHA-256 校验通过，实际生成的测试 WAV 经 ffprobe 验证为 16 kHz、单声道，项目 `FFmpegConverter.preflight()` 也已通过。`D:\ALiSoft\Program\FFmpeg\bin` 已加入当前用户 PATH，已打开的终端需重新打开才能直接识别 `ffmpeg`。
 
-真实完整闭环已使用 `BV1AJen6SEVQ` 第 1 分 P 验证：视频时长 118.677 秒，无可用字幕，程序完成音轨下载、FFmpeg 转码和 faster-whisper `small`/CPU 转写，最终生成 22 个有效英文字幕段，末段结束于 117.920 秒，结果位于 `output/BV1AJen6SEVQ/`。该视频标题为中文但语音主要为英文；强制 `--lang zh` 会产生明显误识别，最终使用 `--lang en` 才得到连贯结果，因此实际使用时应按语音而非标题选择语言，或省略 `--lang` 让引擎自动检测。
+真实完整闭环已使用 `BV1AJen6SEVQ` 第 1 分 P 验证：视频时长 118.677 秒，无可用字幕，程序完成音轨下载、FFmpeg 转码和 faster-whisper `small`/CPU 转写，最终生成 22 个有效英文字幕段，末段结束于 117.920 秒，结果位于 `output/BV1AJen6SEVQ/`。该视频标题为中文但语音主要为英文；强制 `--lang zh` 会产生明显误识别，最终使用 `--lang en` 才得到连贯结果，因此实际使用时应按语音而非标题选择语言，或省略 `--lang` 让引擎自动检测。同一结果 JSON 已通过 `compose` 实际生成 `p001.transcript.md`，包含视频关键字段和聚合正文。
 
 测试时官方 Hugging Face 地址连接超时，单次命令通过 `HF_ENDPOINT=https://hf-mirror.com` 下载模型，缓存于 Git 忽略的 `models/`。依赖回归测试同时覆盖了 PyAV 音频解码兼容性。真实原字幕样本及更大范围 ASR 准确率仍应继续验收。

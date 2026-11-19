@@ -11,6 +11,7 @@ from rich.table import Table
 
 from bili_subtitle.asr import FasterWhisperRecognizer
 from bili_subtitle.audio import FFmpegConverter
+from bili_subtitle.compose import compose_file
 from bili_subtitle.errors import AppError, InputError
 from bili_subtitle.extractor import BilibiliExtractor
 from bili_subtitle.models import (
@@ -162,6 +163,29 @@ def extract_video(
             message += f" [{item.error_code}] {item.error_message}"
         console.print(message)
     raise typer.Exit(code=batch.exit_code)
+
+
+@app.command("compose")
+def compose_article(
+    input_json: Annotated[Path, typer.Argument(help="extract 生成的结果 JSON")],
+    output: Annotated[Path | None, typer.Option("--output", "-o", help="Markdown 输出路径")] = None,
+    paragraph_seconds: Annotated[int, typer.Option("--paragraph-seconds", min=5, max=300)] = 30,
+    timestamps: Annotated[bool, typer.Option("--timestamps", help="在段落前保留起止时间")] = False,
+    overwrite: Annotated[bool, typer.Option("--overwrite")] = False,
+) -> None:
+    """将结果 JSON 聚合成包含视频信息和分段正文的 Markdown 文字稿。"""
+    try:
+        destination = compose_file(
+            input_json,
+            output,
+            paragraph_seconds=paragraph_seconds,
+            include_timestamps=timestamps,
+            overwrite=overwrite,
+        )
+    except AppError as error:
+        _report_error(error)
+        raise typer.Exit(code=1) from error
+    console.print(f"文字稿已生成 → {destination}")
 
 
 def main() -> None:

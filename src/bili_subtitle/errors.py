@@ -22,6 +22,11 @@ class InputError(AppError):
     default_stage = "input"
 
 
+class CompositionError(AppError):
+    default_code = "COMPOSITION_FAILED"
+    default_stage = "composition"
+
+
 class SubtitleSelectionError(AppError):
     default_code = "SUBTITLE_SELECTION_FAILED"
     default_stage = "source_selection"
