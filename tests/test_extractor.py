@@ -90,6 +90,17 @@ def test_metadata_is_normalized_into_parts_and_tracks() -> None:
     assert "playlist_items" not in instances[0].options
 
 
+def test_all_pages_fetch_uses_video_root_and_preserves_total_count() -> None:
+    instance = FakeYdl(playlist_info())
+    instance.info["playlist_count"] = 70
+    extractor = BilibiliExtractor(ydl_factory=lambda options: instance)
+
+    video = extractor.fetch_metadata(VideoRef.parse("BV1ab411c7XY"), all_pages=True)
+
+    assert instance.calls[0][0] == "https://www.bilibili.com/video/BV1ab411c7XY/"
+    assert video.total_pages == 70
+
+
 def test_single_page_is_requested_from_yt_dlp() -> None:
     captured: list[dict[str, Any]] = []
 

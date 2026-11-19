@@ -54,6 +54,7 @@ def test_inspect_prints_video_parts(monkeypatch: Any, video_part: Any) -> None:
 
     assert result.exit_code == 0
     assert "测试标题" in result.output
+    assert "共 1 个分 P" in result.output
     assert "第一" not in result.output or "测试视频" in result.output
 
 
