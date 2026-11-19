@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import ctypes
 import importlib
 import math
+import os
+import sysconfig
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,14 +18,55 @@ ModelFactory = Callable[[AsrConfig], Any]
 RuntimeChecker = Callable[[AsrConfig], None]
 
 
+_DLL_DIRECTORY_HANDLES: list[object] = []
+_REGISTERED_DLL_DIRECTORIES: set[str] = set()
+
+
+def _register_cuda_dll_directories() -> None:
+    if os.name != "nt":
+        return
+    nvidia_dir = Path(sysconfig.get_paths()["purelib"]) / "nvidia"
+    for bin_dir in nvidia_dir.glob("*/bin"):
+        if not bin_dir.is_dir():
+            continue
+        directory = str(bin_dir)
+        if directory in _REGISTERED_DLL_DIRECTORIES:
+            continue
+        _REGISTERED_DLL_DIRECTORIES.add(directory)
+        try:
+            _DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(directory))
+        except OSError:
+            pass
+        path_entries = os.environ.get("PATH", "").split(os.pathsep)
+        if directory not in path_entries:
+            os.environ["PATH"] = directory + os.pathsep + os.environ.get("PATH", "")
+
+
+def _cuda_library_names() -> tuple[str, str]:
+    if os.name == "nt":
+        return "cublas64_12.dll", "cudnn_ops64_9.dll"
+    return "libcublas.so.12", "libcudnn_ops.so.9"
+
+
+def _load_cuda_library(name: str) -> bool:
+    try:
+        ctypes.CDLL(name)
+        return True
+    except OSError:
+        return False
+
+
 def cuda_is_available() -> bool:
-    """Return whether CTranslate2 can use a CUDA device with float16 support."""
+    """Return whether CUDA, float16, and required native libraries are usable."""
+    _register_cuda_dll_directories()
     try:
         ctranslate2 = importlib.import_module("ctranslate2")
-        return (
-            ctranslate2.get_cuda_device_count() > 0
-            and "float16" in ctranslate2.get_supported_compute_types("cuda")
-        )
+        if (
+            ctranslate2.get_cuda_device_count() < 1
+            or "float16" not in ctranslate2.get_supported_compute_types("cuda")
+        ):
+            return False
+        return all(_load_cuda_library(name) for name in _cuda_library_names())
     except Exception:
         return False
 
@@ -45,12 +89,20 @@ class FasterWhisperRecognizer:
         try:
             importlib.import_module("faster_whisper")
             if config.device == "cuda":
+                _register_cuda_dll_directories()
                 ctranslate2 = importlib.import_module("ctranslate2")
                 if ctranslate2.get_cuda_device_count() < 1:
                     raise PreflightError(
                         "已选择 CUDA，但 CTranslate2 未检测到可用 CUDA 设备；"
                         "请检查 GPU/CUDA/cuDNN 配置，或改用 --device cpu。",
                         code="CUDA_UNAVAILABLE",
+                    )
+                missing = [name for name in _cuda_library_names() if not _load_cuda_library(name)]
+                if missing:
+                    raise PreflightError(
+                        f"CUDA 运行库缺失：{', '.join(missing)}。"
+                        "可执行 uv sync --extra cuda 安装项目 CUDA 依赖，或改用 --device cpu。",
+                        code="CUDA_LIBRARIES_MISSING",
                     )
         except AppError:
             raise

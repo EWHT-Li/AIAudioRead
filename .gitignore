@@ -24,6 +24,7 @@ cookies*.txt
 # Downloaded media, models, and generated results
 downloads/
 output/
+output-gpu-benchmark/
 models/
 .cache/
 tmp/

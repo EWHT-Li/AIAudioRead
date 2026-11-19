@@ -15,6 +15,12 @@ dependencies = [
 [project.scripts]
 bili-subtitle = "bili_subtitle.cli:main"
 
+[project.optional-dependencies]
+cuda = [
+    "nvidia-cublas-cu12==12.9.2.10",
+    "nvidia-cudnn-cu12==9.28.1.4",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

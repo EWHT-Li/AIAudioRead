@@ -239,7 +239,7 @@ uv run bili-subtitle compose output/BV.../p001.json --paragraph-seconds 45 --tim
 
 直接运行依赖只保留：`yt-dlp`、`faster-whisper`、`av`、`typer`、`rich`、`pydantic`。其中 `av` 显式限制为 `>=11,<19`，避免 faster-whisper 1.2.1 与 PyAV 19 的音频解码接口不兼容。FFmpeg 是独立外部程序。开发依赖为 `pytest`、`pytest-cov`、`ruff`、`mypy`。
 
-首版不引入 FastAPI、SQLAlchemy、Alembic、Celery、Redis、Docker 或前端依赖；它们不解决当前核心链路问题。CUDA/cuDNN 的安装方式单独写入运行文档，不把特定本机 DLL 路径写进项目。
+首版不引入 FastAPI、SQLAlchemy、Alembic、Celery、Redis、Docker 或前端依赖；它们不解决当前核心链路问题。Windows CUDA 运行库通过 `uv sync --extra cuda` 安装到项目虚拟环境，当前锁定提供 Windows wheel 的 `nvidia-cublas-cu12==12.9.2.10`、`nvidia-cudnn-cu12==9.28.1.4`（同时带入 NVRTC 依赖）。程序会注册这些 DLL 目录；自动设备检测同时检查 CUDA、float16、cuBLAS 和 cuDNN，缺库时回退 CPU，显式 CUDA 则给出 `CUDA_LIBRARIES_MISSING`。
 
 ## 5. 技术流程与模块边界
 
@@ -429,7 +429,7 @@ ASR 的字错率阈值目前不虚构固定数字：先用目标视频类型建�
 
 ```powershell
 uv run pytest --cov=bili_subtitle --cov-report=term-missing
-# 81 passed，总覆盖率 86.95%
+# 82 passed，总覆盖率 86.22%
 
 uv run ruff check .
 uv run mypy src
@@ -440,7 +440,9 @@ uv run bili-subtitle inspect BV1GJ411x7h7
 
 FFmpeg 9.0.2 已安装到 `D:\ALiSoft\Program\FFmpeg`，安装包 SHA-256 校验通过，实际生成的测试 WAV 经 ffprobe 验证为 16 kHz、单声道，项目 `FFmpegConverter.preflight()` 也已通过。`D:\ALiSoft\Program\FFmpeg\bin` 已加入当前用户 PATH，已打开的终端需重新打开才能直接识别 `ffmpeg`。
 
-本机 RTX 5060 Ti 16 GB 已通过 CTranslate2 CUDA 检测，并完成 faster-whisper `small` 的 CUDA/float16 模型加载和短音频转写测试。CLI 默认 `--device auto` 会自动选择可用 CUDA，否则回退 CPU；自动选择及旧 CPU 指纹迁移均有回归测试。
+本机 RTX 5060 Ti 16 GB 已通过 CTranslate2 CUDA 检测。初次短静音测试只验证模型加载，后续真实语音暴露出 cuBLAS/cuDNN 缺失，已通过项目 `cuda` 可选依赖补齐，并新增 DLL 完整性检测。CLI 默认 `--device auto` 会自动选择可用 CUDA，否则回退 CPU；自动选择及旧 CPU 指纹迁移均有回归测试。
+
+p2 真实基准使用同一视频、同一 `small` 模型：CPU/int8 总耗时 208.583 秒，CUDA/float16 总耗时 25.547 秒，约 8.16 倍提速。该耗时包含元数据、音频下载、转码和转写，不是纯 ASR 计算基准；不同精度下文本也不会逐字一致。
 
 真实完整闭环已使用 `BV1AJen6SEVQ` 第 1 分 P 验证：视频时长 118.677 秒，无可用字幕，程序完成音轨下载、FFmpeg 转码和 faster-whisper `small`/CPU 转写，最终生成 22 个有效英文字幕段，末段结束于 117.920 秒，结果位于 `output/BV1AJen6SEVQ/`。该视频标题为中文但语音主要为英文；强制 `--lang zh` 会产生明显误识别，最终使用 `--lang en` 才得到连贯结果，因此实际使用时应按语音而非标题选择语言，或省略 `--lang` 让引擎自动检测。同一结果 JSON 已通过 `compose` 实际生成 `p001.transcript.md`，包含视频关键字段和聚合正文。
 
