@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -78,3 +79,22 @@ def test_cuda_probe_returns_false_when_runtime_cannot_load(
     monkeypatch.setattr("bili_subtitle.asr.importlib.import_module", broken_import)
 
     assert cuda_is_available() is False
+
+
+def test_cuda_probe_requires_cuda_libraries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from bili_subtitle import asr
+
+    fake_ctranslate2 = SimpleNamespace(
+        get_cuda_device_count=lambda: 1,
+        get_supported_compute_types=lambda device: {"float16"},
+    )
+    monkeypatch.setattr(
+        asr.importlib,
+        "import_module",
+        lambda name: fake_ctranslate2,
+    )
+    monkeypatch.setattr(asr, "_load_cuda_library", lambda name: False, raising=False)
+
+    assert asr.cuda_is_available() is False
