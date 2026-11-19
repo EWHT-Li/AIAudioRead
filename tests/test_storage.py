@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -53,6 +55,40 @@ def test_changed_options_do_not_reuse_result(tmp_path: Path, video_part: VideoPa
     assert store.find_reusable(video_part, changed) is None
     with pytest.raises(OutputExistsError):
         store.guard_outputs(video_part, changed)
+
+
+def test_legacy_cpu_result_can_resume_after_auto_device_switch(
+    tmp_path: Path, video_part: VideoPart
+) -> None:
+    store = ResultStore(tmp_path)
+    cpu_options = ExtractionOptions()
+    saved = store.save_success(video_part, make_transcript(video_part), cpu_options)
+    legacy_payload = {
+        "schema_version": 1,
+        "bvid": video_part.bvid,
+        "cid": video_part.cid,
+        "page": video_part.page,
+        "language": cpu_options.language,
+        "asr_mode": cpu_options.asr_mode.value,
+        "asr": cpu_options.asr.model_dump(mode="json", exclude={"model_cache"}),
+    }
+    canonical = json.dumps(
+        legacy_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    legacy_fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
+    manifest = json.loads(saved.manifest_path.read_text(encoding="utf-8"))
+    manifest["fingerprint"] = legacy_fingerprint
+    saved.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    gpu_options = cpu_options.model_copy(
+        update={
+            "asr": cpu_options.asr.model_copy(
+                update={"device": "cuda", "compute_type": "float16"}
+            )
+        }
+    )
+
+    assert store.find_reusable(video_part, gpu_options) == saved
 
 
 def test_tampered_output_is_not_reused(tmp_path: Path, video_part: VideoPart) -> None:
