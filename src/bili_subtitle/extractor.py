@@ -52,9 +52,10 @@ class BilibiliExtractor:
         options = self._options()
         if not all_pages:
             options["playlist_items"] = str(ref.page)
+        request_url = f"https://www.bilibili.com/video/{ref.bvid}/"
         try:
             with self._ydl_factory(options) as ydl:
-                info = ydl.extract_info(ref.requested_url, download=False)
+                info = ydl.extract_info(request_url, download=False)
         except Exception as error:
             raise ExtractorError(
                 f"视频元数据获取失败：{error}",
@@ -63,7 +64,10 @@ class BilibiliExtractor:
             ) from error
 
         try:
-            return self._parse_video(ref, info)
+            total_pages = info.get("playlist_count")
+            if not all_pages and not total_pages:
+                total_pages = self.discover_page_count(ref)
+            return self._parse_video(ref, info, total_pages=total_pages)
         except ExtractorError:
             raise
         except Exception as error:
@@ -73,7 +77,29 @@ class BilibiliExtractor:
                 stage="metadata",
             ) from error
 
-    def _parse_video(self, ref: VideoRef, info: dict[str, Any]) -> Video:
+    def discover_page_count(self, ref: VideoRef) -> int:
+        options = self._options()
+        options["extract_flat"] = True
+        request_url = f"https://www.bilibili.com/video/{ref.bvid}/"
+        try:
+            with self._ydl_factory(options) as ydl:
+                info = ydl.extract_info(request_url, download=False)
+            entries = list(info.get("entries") or [])
+            return max(1, int(info.get("playlist_count") or len(entries) or 1))
+        except Exception as error:
+            raise ExtractorError(
+                f"视频分 P 数量探测失败：{error}",
+                code="PAGE_COUNT_FAILED",
+                stage="metadata",
+            ) from error
+
+    def _parse_video(
+        self,
+        ref: VideoRef,
+        info: dict[str, Any],
+        *,
+        total_pages: int | None = None,
+    ) -> Video:
         raw_entries = info.get("entries") if isinstance(info, dict) else None
         if raw_entries is None:
             raw_entries = [info]
@@ -109,7 +135,16 @@ class BilibiliExtractor:
                 code="METADATA_EMPTY",
                 stage="metadata",
             )
-        return Video(bvid=ref.bvid, title=str(info.get("title") or parts[0].title), parts=parts)
+        resolved_total = max(
+            len(parts),
+            int(total_pages or info.get("playlist_count") or len(parts)),
+        )
+        return Video(
+            bvid=ref.bvid,
+            title=str(info.get("title") or parts[0].title),
+            total_pages=resolved_total,
+            parts=parts,
+        )
 
     @staticmethod
     def _parse_tracks(entry: dict[str, Any], key: str, kind: TrackKind) -> list[SubtitleTrack]:

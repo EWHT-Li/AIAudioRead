@@ -25,6 +25,7 @@
 - 默认输出 SRT、转写 JSON、运行清单 JSON。
 - 支持中文优先及显式语言选择。
 - 支持失败重试、逐分 P 错误隔离、Ctrl-C 取消和临时文件清理。
+- 探测视频总分 P 数，使用 `progress.json` 记录每 P 阶段、结果、尝试次数和错误，支持断点续提。
 - 支持 CPU 基线配置及 CUDA 高质量配置。
 
 ### 1.3 明确不做
@@ -103,11 +104,12 @@ uv run bili-subtitle extract "https://www.bilibili.com/video/BV..." --all-pages
 
 系统行为：
 
-1. 先展示分 P 数量和标题，再逐集处理；MVP 默认串行，避免同时下载和加载多个模型。
-2. 每集独立选择字幕来源，不能因第 1 集无字幕就强制全部走 ASR。
-3. 单集失败记录错误并继续下一集，成功的结果不受影响。
-4. 结束时列出成功、跳过、失败、无语音的分 P。
-5. 全部成功退出码为 0；任何一集失败或部分失败退出码为 1。
+1. 使用不带 `?p=N` 的视频根地址读取完整分 P 列表；单 P 信息缺少总数时，额外用 flat 播放列表轻量探测，避免把多 P 视频误判为 1 P。
+2. 开始处理前在 `output/<BV>/progress.json` 写入所有选中的分 P，再逐集串行处理，避免同时下载和加载多个模型。
+3. 每集独立选择字幕来源，不能因第 1 集无字幕就强制全部走 ASR；字幕下载、音频准备、转写、导出、成功、失败和跳过均更新账本。
+4. 单集失败记录错误并继续下一集，成功的结果不受影响；进程异常中断时，账本保留最后阶段，重跑后未完成项重新进入处理。
+5. 重跑只跳过指纹一致且 SRT/JSON 哈希校验成功的分 P；其他分 P 继续提取并增加尝试次数。
+6. 结束时列出成功、跳过、失败、无语音的分 P。全部成功退出码为 0；任何一集失败或部分失败退出码为 1。
 
 ### 2.5 旅程 E：失败、重试与取消
 
@@ -117,6 +119,13 @@ uv run bili-subtitle extract "https://www.bilibili.com/video/BV..." --all-pages
 - 参数变化或已有结果不完整：提示使用 `--overwrite`，不静默混用不同模型/语言的结果。
 - Ctrl-C：停止当前任务，不再处理后续分 P，清理临时文件，退出码 130。
 - 最终结果以完整运行清单为完成标志；只有半个 SRT/JSON 文件时不能视为成功。
+
+用户可随时离线查看进度，然后重复原来的 `extract --all-pages` 命令续提：
+
+```bash
+uv run bili-subtitle status "BV..." --output output
+uv run bili-subtitle extract "BV..." --all-pages --output output
+```
 
 ### 2.6 旅程 F：将结果 JSON 聚合为文字稿
 
@@ -139,7 +148,7 @@ uv run bili-subtitle compose "output/BV.../p001.json"
 | F-03 | 来源决策 | 按固定优先级和语言规则选择，记录选择原因 |
 | F-04 | 原字幕提取 | 保存原始文件，转换并验证毫秒时间轴 |
 | F-05 | ASR 降级 | 仅在无可用字幕时默认触发，完成音频、转码、转写和清理 |
-| F-06 | 多分 P 编排 | 独立结果、失败隔离、最终汇总，不默认处理整个合集 |
+| F-06 | 多分 P 编排与续提 | 探测总数、独立结果、失败隔离、进度账本、哈希校验跳过和断点续提 |
 | F-07 | 输出与追溯 | SRT + Transcript JSON + RunManifest，原子落盘 |
 | F-08 | 重试与幂等 | 有限网络重试；相同完整结果跳过；参数变化要求覆盖确认 |
 | F-09 | 诊断与取消 | 分阶段错误、脱敏日志、退出码、Ctrl-C 清理 |
@@ -180,6 +189,9 @@ uv run bili-subtitle extract <URL-or-BV> --asr-mode only
 # CUDA 高质量配置
 uv run bili-subtitle extract <URL-or-BV> --asr-mode only `
   --device cuda --model large-v3 --compute-type float16
+
+# 离线查看分 P 进度，重跑 extract 即可断点续提
+uv run bili-subtitle status <URL-or-BV> --output output
 
 # 将结果 JSON 聚合为文字稿，可调整段落并保留时间
 uv run bili-subtitle compose output/BV.../p001.json
@@ -257,7 +269,8 @@ src/bili_subtitle/
 ├── subtitles.py        # 原字幕解析与时间轴校验
 ├── audio.py            # 音频下载后的 FFmpeg 转码、临时目录
 ├── asr.py              # ASR 协议及 faster-whisper 实现
-├── pipeline.py         # 单分 P 状态机和多分 P 编排
+├── pipeline.py         # 单分 P 状态机、多分 P 编排和断点续提
+├── progress.py         # 总分 P、每 P 阶段/结果/尝试次数、progress.json 原子写入
 ├── storage.py          # 原子写入、结果指纹、跳过/覆盖规则
 └── writers.py          # SRT、Transcript JSON、RunManifest
 
@@ -302,6 +315,7 @@ text     = 去除 content 首尾空白，不改写原文
 ```text
 output/
 └── BVxxxxxxxxxx/
+    ├── progress.json          # 本次选择的分 P、总数、每 P 状态/尝试次数/错误/输出位置
     ├── p001.srt
     ├── p001.json
     ├── p001.run.json
@@ -408,14 +422,14 @@ ASR 的字错率阈值目前不虚构固定数字：先用目标视频类型建�
 
 ```powershell
 uv run pytest --cov=bili_subtitle --cov-report=term-missing
-# 67 passed，总覆盖率 86.66%
+# 72 passed，总覆盖率 86.63%
 
 uv run ruff check .
 uv run mypy src
 uv run bili-subtitle inspect BV1GJ411x7h7
 ```
 
-真实只读探测已成功取得公开视频元数据；faster-whisper CPU 前置检查通过。还验证了无字幕且禁止 ASR 时返回 `NO_SUBTITLE`，以及默认 ASR 在 FFmpeg 缺失时于下载音频前返回 `FFMPEG_NOT_FOUND`。
+真实只读探测已成功取得公开视频元数据；faster-whisper CPU 前置检查通过。还验证了无字幕且禁止 ASR 时返回 `NO_SUBTITLE`，以及默认 ASR 在 FFmpeg 缺失时于下载音频前返回 `FFMPEG_NOT_FOUND`。修复全 P 探测后，`BV1AJen6SEVQ` 已确认共有 70 个分 P，完整解析到第 1～70 集；单 P 重跑生成 `progress.json` 后，也正确保留 `total_pages: 70` 和已校验跳过状态。自动化测试覆盖了首轮部分失败、第二轮跳过成功项并续提失败项的行为；真实视频目前仅完成第 1 集，尚未启动全部 70 集的批量转写。
 
 FFmpeg 9.0.2 已安装到 `D:\ALiSoft\Program\FFmpeg`，安装包 SHA-256 校验通过，实际生成的测试 WAV 经 ffprobe 验证为 16 kHz、单声道，项目 `FFmpegConverter.preflight()` 也已通过。`D:\ALiSoft\Program\FFmpeg\bin` 已加入当前用户 PATH，已打开的终端需重新打开才能直接识别 `ffmpeg`。
 

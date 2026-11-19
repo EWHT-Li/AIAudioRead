@@ -27,6 +27,11 @@ class CompositionError(AppError):
     default_stage = "composition"
 
 
+class ProgressError(AppError):
+    default_code = "PROGRESS_ERROR"
+    default_stage = "progress"
+
+
 class SubtitleSelectionError(AppError):
     default_code = "SUBTITLE_SELECTION_FAILED"
     default_stage = "source_selection"

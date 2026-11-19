@@ -30,6 +30,7 @@ from bili_subtitle.models import (
     VideoPart,
     VideoRef,
 )
+from bili_subtitle.progress import ProgressStore
 from bili_subtitle.selector import select_subtitle
 from bili_subtitle.storage import ResultStore, StoredOutput
 from bili_subtitle.subtitles import parse_subtitle
@@ -81,6 +82,7 @@ class ExtractionPipeline:
         self.recognizer = recognizer
         self.store = store
         self.reporter = reporter or NullReporter()
+        self._progress: ProgressStore | None = None
 
     def extract(self, ref: VideoRef, options: ExtractionOptions) -> BatchResult:
         video = self.extractor.fetch_metadata(ref, all_pages=options.all_pages)
@@ -94,7 +96,39 @@ class ExtractionPipeline:
                 code="PAGE_NOT_FOUND",
                 stage="metadata",
             )
-        return BatchResult(results=[self._extract_part(part, options) for part in parts])
+
+        progress = ProgressStore(self.store, ref.bvid)
+        progress.start(video, parts, options)
+        self._progress = progress
+        results: list[PartResult] = []
+        current_part: VideoPart | None = None
+        try:
+            for part in parts:
+                current_part = part
+                result = self._extract_part(part, options)
+                progress.complete(result, options)
+                results.append(result)
+            batch = BatchResult(results=results, progress_path=progress.path)
+            progress.finalize(batch.status)
+            return batch
+        except KeyboardInterrupt:
+            if current_part is not None:
+                progress.mark_stage(current_part, options, RunStatus.CANCELLED, "用户取消")
+            progress.finalize(RunStatus.CANCELLED)
+            raise
+        finally:
+            self._progress = None
+
+    def _stage(
+        self,
+        part: VideoPart,
+        options: ExtractionOptions,
+        status: RunStatus,
+        message: str,
+    ) -> None:
+        self.reporter.stage(part, status, message)
+        if self._progress is not None:
+            self._progress.mark_stage(part, options, status, message)
 
     def _extract_part(self, part: VideoPart, options: ExtractionOptions) -> PartResult:
         started_at = datetime.now(UTC)
@@ -110,6 +144,7 @@ class ExtractionPipeline:
                     manifest_path=reusable.manifest_path,
                 )
             self.store.guard_outputs(part, options)
+            self._stage(part, options, RunStatus.SOURCE_SELECTED, "选择字幕来源")
 
             if options.asr_mode.value != "only":
                 track = select_subtitle(part, options.language)
@@ -190,7 +225,7 @@ class ExtractionPipeline:
         warnings: list[str],
         started_at: datetime,
     ) -> PartResult:
-        self.reporter.stage(part, RunStatus.EXTRACTING_SUBTITLE, "下载已有字幕")
+        self._stage(part, options, RunStatus.EXTRACTING_SUBTITLE, "下载已有字幕")
         try:
             raw = self.extractor.download_subtitle(track)
         except SubtitleDownloadError:
@@ -220,14 +255,14 @@ class ExtractionPipeline:
         warnings: list[str],
         started_at: datetime,
     ) -> PartResult:
-        self.reporter.stage(part, RunStatus.PREPARING_AUDIO, "检查 ASR 环境并准备音轨")
+        self._stage(part, options, RunStatus.PREPARING_AUDIO, "检查 ASR 环境并准备音轨")
         self.converter.preflight()
         self.recognizer.preflight()
         work_dir = Path(tempfile.mkdtemp(prefix=f"bili-{part.bvid}-p{part.page}-"))
         try:
             audio_path = self.extractor.download_audio(part, work_dir)
             wav_path = self.converter.convert(audio_path, work_dir / "audio.wav")
-            self.reporter.stage(part, RunStatus.TRANSCRIBING, "正在使用本地 ASR 转写")
+            self._stage(part, options, RunStatus.TRANSCRIBING, "正在使用本地 ASR 转写")
             result: AsrResult = self.recognizer.transcribe(wav_path, options.language)
             if not result.segments:
                 raise PipelineError(
@@ -270,7 +305,7 @@ class ExtractionPipeline:
         warnings: list[str],
         started_at: datetime,
     ) -> PartResult:
-        self.reporter.stage(part, RunStatus.EXPORTING, "写入 SRT 和 JSON")
+        self._stage(part, options, RunStatus.EXPORTING, "写入 SRT 和 JSON")
         saved: StoredOutput = self.store.save_success(
             part,
             transcript,

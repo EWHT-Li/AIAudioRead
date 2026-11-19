@@ -1,13 +1,13 @@
 from pathlib import Path
 
+from conftest import make_track
+from test_pipeline import make_pipeline, options
 from typer.testing import CliRunner
 
 from bili_subtitle.cli import app
 from bili_subtitle.errors import SubtitleDownloadError
-from bili_subtitle.models import RunStatus, VideoPart, VideoRef
+from bili_subtitle.models import RawSubtitle, RunStatus, SubtitleTrack, VideoPart, VideoRef
 from bili_subtitle.progress import load_progress
-from conftest import make_track
-from test_pipeline import make_pipeline, options
 
 runner = CliRunner()
 
@@ -28,10 +28,10 @@ def test_resume_uses_progress_and_skips_only_verified_pages(
     pipeline, extractor, _, _ = make_pipeline(tmp_path, [video_part, second])
     original_download = extractor.download_subtitle
 
-    def fail_second(track: object) -> object:
-        if "p002" in str(getattr(track, "url")):
+    def fail_second(track: SubtitleTrack) -> RawSubtitle:
+        if "p002" in str(track.url):
             raise SubtitleDownloadError("offline")
-        return original_download(track)  # type: ignore[arg-type]
+        return original_download(track)
 
     extractor.download_subtitle = fail_second  # type: ignore[method-assign]
     config = options(tmp_path, all_pages=True)
@@ -57,7 +57,8 @@ def test_resume_uses_progress_and_skips_only_verified_pages(
     assert [page.status for page in resumed.pages] == [RunStatus.SKIPPED, RunStatus.SUCCEEDED]
     assert [page.attempts for page in resumed.pages] == [1, 2]
     assert resumed.pages[1].error_code is None
-    assert extractor.subtitle_calls == 3
+    # p1 succeeds once; p2 only reaches the real downloader on the resumed run.
+    assert extractor.subtitle_calls == 2
 
 
 def test_status_command_reads_saved_progress(tmp_path: Path, video_part: VideoPart) -> None:

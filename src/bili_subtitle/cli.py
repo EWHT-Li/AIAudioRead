@@ -23,6 +23,7 @@ from bili_subtitle.models import (
     VideoRef,
 )
 from bili_subtitle.pipeline import ExtractionPipeline
+from bili_subtitle.progress import load_progress
 from bili_subtitle.storage import ResultStore
 
 app = typer.Typer(
@@ -79,6 +80,7 @@ def inspect_video(
         raise typer.Exit(code=2 if isinstance(error, InputError) else 1) from error
 
     console.print(f"[bold]{video.title}[/bold] ({video.bvid})")
+    console.print(f"共 {video.total_pages} 个分 P")
     table = Table("分 P", "CID", "标题", "时长", "字幕轨")
     for part in video.parts:
         tracks = (
@@ -162,7 +164,39 @@ def extract_video(
         if item.error_message:
             message += f" [{item.error_code}] {item.error_message}"
         console.print(message)
+    if batch.progress_path is not None:
+        console.print(f"进度账本 → {batch.progress_path}")
     raise typer.Exit(code=batch.exit_code)
+
+
+@app.command("status")
+def show_progress(
+    source: Annotated[str, typer.Argument(help="B 站视频 URL 或 BV 号")],
+    output: Annotated[Path, typer.Option("--output", "-o")] = Path("output"),
+) -> None:
+    """查看已记录的分 P 提取进度，不访问网络。"""
+    try:
+        ref = VideoRef.parse(source)
+        progress = load_progress(output, ref.bvid)
+    except AppError as error:
+        _report_error(error)
+        raise typer.Exit(code=2 if isinstance(error, InputError) else 1) from error
+
+    console.print(f"视频：{progress.bvid}")
+    console.print(f"总分 P 数：{progress.total_pages}")
+    console.print(f"本次选择：{progress.selected_pages}")
+    console.print(f"本次任务状态：{progress.status.value}")
+    table = Table("分 P", "标题", "状态", "尝试次数", "错误")
+    for page in progress.pages:
+        table.add_row(
+            str(page.page),
+            page.title,
+            page.status.value,
+            str(page.attempts),
+            page.error_code or "",
+        )
+    console.print(table)
+    console.print(f"进度账本：{output / ref.bvid / 'progress.json'}")
 
 
 @app.command("compose")

@@ -34,6 +34,8 @@ class AsrMode(StrEnum):
 
 
 class RunStatus(StrEnum):
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
     DISCOVERED = "discovered"
     SOURCE_SELECTED = "source_selected"
     EXTRACTING_SUBTITLE = "extracting_subtitle"
@@ -130,6 +132,7 @@ class VideoPart(VideoInfo):
 class Video(BaseModel):
     bvid: str
     title: str
+    total_pages: int = Field(default=1, ge=1)
     parts: list[VideoPart] = Field(default_factory=list)
 
 
@@ -234,6 +237,7 @@ class PartResult(BaseModel):
 class BatchResult(BaseModel):
     results: list[PartResult]
     status: RunStatus = RunStatus.FAILED
+    progress_path: Path | None = None
 
     @model_validator(mode="after")
     def calculate_status(self) -> BatchResult:
