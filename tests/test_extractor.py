@@ -130,6 +130,33 @@ def test_single_page_root_request_preserves_playlist_total() -> None:
     assert video.parts[0].page == 2
 
 
+def test_single_page_uses_flat_probe_when_playlist_total_is_missing() -> None:
+    full_info = playlist_info()
+    full_info["entries"] = [full_info["entries"][0]]
+    flat_info = {
+        "_type": "playlist",
+        "entries": [
+            {"url": f"https://www.bilibili.com/video/BV1ab411c7XY?p={page}"}
+            for page in range(1, 71)
+        ],
+    }
+    instances: list[FakeYdl] = []
+
+    def factory(options: dict[str, Any]) -> FakeYdl:
+        instance = FakeYdl(flat_info if options.get("extract_flat") else full_info)
+        instance.options = options
+        instances.append(instance)
+        return instance
+
+    extractor = BilibiliExtractor(ydl_factory=factory)
+    video = extractor.fetch_metadata(VideoRef.parse("BV1ab411c7XY"))
+
+    assert video.total_pages == 70
+    assert len(video.parts) == 1
+    assert len(instances) == 2
+    assert instances[1].options["extract_flat"] is True
+
+
 def test_metadata_error_has_a_specific_stage() -> None:
     extractor = BilibiliExtractor(ydl_factory=lambda options: FakeYdl(RuntimeError("offline")))
 
