@@ -5,6 +5,7 @@ import os
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import RLock
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
@@ -79,6 +80,7 @@ class ProgressStore:
         self.video_dir = result_store.output_root / bvid
         self.path = _progress_path(result_store.output_root, bvid)
         self._progress: BatchProgress | None = None
+        self._lock = RLock()
 
     def start(
         self,
@@ -159,29 +161,31 @@ class ProgressStore:
         status: RunStatus,
         message: str,
     ) -> None:
-        page = self._page(part.page)
-        if page.status == RunStatus.PENDING:
-            page.attempts += 1
-        page.status = status
-        page.stage_message = message
-        page.fingerprint = self.result_store.fingerprint(part, options)
-        page.updated_at = datetime.now(UTC)
-        self._save()
+        with self._lock:
+            page = self._page(part.page)
+            if page.status == RunStatus.PENDING:
+                page.attempts += 1
+            page.status = status
+            page.stage_message = message
+            page.fingerprint = self.result_store.fingerprint(part, options)
+            page.updated_at = datetime.now(UTC)
+            self._save()
 
     def complete(self, result: PartResult, options: ExtractionOptions) -> None:
-        page = self._page(result.part.page)
-        page.status = result.status
-        page.fingerprint = self.result_store.fingerprint(result.part, options)
-        page.error_code = result.error_code
-        page.error_message = result.error_message
-        page.stage_message = None
-        page.updated_at = datetime.now(UTC)
-        if result.source is not None:
-            page.source = result.source
-        page.srt_path = self._relative(result.srt_path)
-        page.transcript_path = self._relative(result.transcript_path)
-        page.manifest_path = self._relative(result.manifest_path)
-        self._save()
+        with self._lock:
+            page = self._page(result.part.page)
+            page.status = result.status
+            page.fingerprint = self.result_store.fingerprint(result.part, options)
+            page.error_code = result.error_code
+            page.error_message = result.error_message
+            page.stage_message = None
+            page.updated_at = datetime.now(UTC)
+            if result.source is not None:
+                page.source = result.source
+            page.srt_path = self._relative(result.srt_path)
+            page.transcript_path = self._relative(result.transcript_path)
+            page.manifest_path = self._relative(result.manifest_path)
+            self._save()
 
     def _set_outputs(self, page: PageProgress, output: StoredOutput) -> None:
         page.srt_path = self._relative(output.srt_path)
@@ -197,10 +201,11 @@ class ProgressStore:
             return str(path)
 
     def finalize(self, status: RunStatus) -> None:
-        progress = self._require_progress()
-        progress.status = status
-        progress.updated_at = datetime.now(UTC)
-        self._save()
+        with self._lock:
+            progress = self._require_progress()
+            progress.status = status
+            progress.updated_at = datetime.now(UTC)
+            self._save()
 
     def _save(self) -> None:
         progress = self._require_progress()

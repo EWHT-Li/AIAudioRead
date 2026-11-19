@@ -2,6 +2,8 @@ import threading
 import time
 from pathlib import Path
 
+from conftest import make_track
+from test_pipeline import FakeRecognizer, make_pipeline, options
 from typer.testing import CliRunner
 
 from bili_subtitle.cli import app
@@ -14,8 +16,6 @@ from bili_subtitle.models import (
     VideoRef,
 )
 from bili_subtitle.progress import load_progress
-from conftest import make_track
-from test_pipeline import FakeRecognizer, make_pipeline, options
 
 runner = CliRunner()
 
@@ -24,9 +24,7 @@ def make_pages(video_part: VideoPart, count: int, *, with_subtitles: bool) -> li
     pages = []
     for page in range(1, count + 1):
         tracks = (
-            [make_track(url=f"https://example.test/p{page:03d}.json")]
-            if with_subtitles
-            else []
+            [make_track(url=f"https://example.test/p{page:03d}.json")] if with_subtitles else []
         )
         pages.append(
             video_part.model_copy(
@@ -127,9 +125,7 @@ def test_cli_accepts_concurrency_three(monkeypatch: object, video_part: VideoPar
     class Pipeline:
         def extract(self, ref: VideoRef, options: object) -> BatchResult:
             captured.append(options)
-            return BatchResult(
-                results=[PartResult(status=RunStatus.SUCCEEDED, part=video_part)]
-            )
+            return BatchResult(results=[PartResult(status=RunStatus.SUCCEEDED, part=video_part)])
 
     with patch.object(cli, "build_pipeline", lambda options: Pipeline()):
         result = runner.invoke(

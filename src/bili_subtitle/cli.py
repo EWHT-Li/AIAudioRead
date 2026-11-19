@@ -103,6 +103,9 @@ def extract_video(
     output: Annotated[Path, typer.Option("--output", "-o")] = Path("output"),
     page: Annotated[int | None, typer.Option("--page", min=1)] = None,
     all_pages: Annotated[bool, typer.Option("--all-pages")] = False,
+    concurrency: Annotated[
+        int, typer.Option("--concurrency", min=1, max=8, help="分 P 并发数，ASR 仍串行")
+    ] = 1,
     language: Annotated[str | None, typer.Option("--lang")] = None,
     asr_mode: Annotated[AsrMode, typer.Option("--asr-mode")] = AsrMode.AUTO,
     device: Annotated[DeviceChoice, typer.Option("--device")] = DeviceChoice.CPU,
@@ -141,6 +144,7 @@ def extract_video(
             asr_mode=asr_mode,
             asr=asr,
             all_pages=all_pages,
+            concurrency=concurrency,
             overwrite=overwrite,
             keep_temp=keep_temp,
             cookies_file=cookies_file,

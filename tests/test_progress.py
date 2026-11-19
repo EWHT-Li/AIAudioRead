@@ -49,7 +49,8 @@ def test_resume_uses_progress_and_skips_only_verified_pages(
     assert [page.attempts for page in progress.pages] == [1, 1]
 
     extractor.download_subtitle = original_download  # type: ignore[method-assign]
-    second_run = pipeline.extract(ref, config)
+    # Concurrency affects scheduling only and must not invalidate completed outputs.
+    second_run = pipeline.extract(ref, config.model_copy(update={"concurrency": 3}))
 
     assert [item.status for item in second_run.results] == [RunStatus.SKIPPED, RunStatus.SUCCEEDED]
     resumed = load_progress(tmp_path, video_part.bvid)

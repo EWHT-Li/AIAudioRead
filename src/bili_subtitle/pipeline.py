@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import shutil
 import tempfile
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -83,6 +85,7 @@ class ExtractionPipeline:
         self.store = store
         self.reporter = reporter or NullReporter()
         self._progress: ProgressStore | None = None
+        self._asr_lock = threading.Lock()
 
     def extract(self, ref: VideoRef, options: ExtractionOptions) -> BatchResult:
         video = self.extractor.fetch_metadata(ref, all_pages=options.all_pages)
@@ -100,24 +103,65 @@ class ExtractionPipeline:
         progress = ProgressStore(self.store, ref.bvid)
         progress.start(video, parts, options)
         self._progress = progress
-        results: list[PartResult] = []
-        current_part: VideoPart | None = None
+        remaining_pages = {part.page for part in parts}
         try:
-            for part in parts:
-                current_part = part
-                result = self._extract_part(part, options)
-                progress.complete(result, options)
-                results.append(result)
+            if options.concurrency == 1 or len(parts) == 1:
+                results = self._extract_sequential(parts, options, progress, remaining_pages)
+            else:
+                results = self._extract_parallel(parts, options, progress, remaining_pages)
             batch = BatchResult(results=results, progress_path=progress.path)
             progress.finalize(batch.status)
             return batch
         except KeyboardInterrupt:
-            if current_part is not None:
-                progress.mark_stage(current_part, options, RunStatus.CANCELLED, "用户取消")
+            for part in parts:
+                if part.page in remaining_pages:
+                    progress.mark_stage(part, options, RunStatus.CANCELLED, "用户取消")
             progress.finalize(RunStatus.CANCELLED)
             raise
         finally:
             self._progress = None
+
+    def _extract_sequential(
+        self,
+        parts: list[VideoPart],
+        options: ExtractionOptions,
+        progress: ProgressStore,
+        remaining_pages: set[int],
+    ) -> list[PartResult]:
+        results: list[PartResult] = []
+        for part in parts:
+            result = self._extract_part(part, options)
+            progress.complete(result, options)
+            remaining_pages.discard(part.page)
+            results.append(result)
+        return results
+
+    def _extract_parallel(
+        self,
+        parts: list[VideoPart],
+        options: ExtractionOptions,
+        progress: ProgressStore,
+        remaining_pages: set[int],
+    ) -> list[PartResult]:
+        executor = ThreadPoolExecutor(
+            max_workers=options.concurrency,
+            thread_name_prefix="bili-subtitle",
+        )
+        futures: dict[Future[PartResult], tuple[int, VideoPart]] = {}
+        indexed_results: dict[int, PartResult] = {}
+        try:
+            for index, part in enumerate(parts):
+                future = executor.submit(self._extract_part, part, options)
+                futures[future] = (index, part)
+            for future in as_completed(futures):
+                index, part = futures[future]
+                result = future.result()
+                progress.complete(result, options)
+                remaining_pages.discard(part.page)
+                indexed_results[index] = result
+        finally:
+            executor.shutdown(wait=True, cancel_futures=True)
+        return [indexed_results[index] for index in range(len(parts))]
 
     def _stage(
         self,
@@ -262,8 +306,9 @@ class ExtractionPipeline:
         try:
             audio_path = self.extractor.download_audio(part, work_dir)
             wav_path = self.converter.convert(audio_path, work_dir / "audio.wav")
-            self._stage(part, options, RunStatus.TRANSCRIBING, "正在使用本地 ASR 转写")
-            result: AsrResult = self.recognizer.transcribe(wav_path, options.language)
+            with self._asr_lock:
+                self._stage(part, options, RunStatus.TRANSCRIBING, "正在使用本地 ASR 转写")
+                result: AsrResult = self.recognizer.transcribe(wav_path, options.language)
             if not result.segments:
                 raise PipelineError(
                     "ASR 未识别到有效语音",

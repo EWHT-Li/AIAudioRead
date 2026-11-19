@@ -194,6 +194,7 @@ class ExtractionOptions(BaseModel):
     asr_mode: AsrMode = AsrMode.AUTO
     asr: AsrConfig = Field(default_factory=AsrConfig)
     all_pages: bool = False
+    concurrency: int = Field(default=1, ge=1, le=8)
     overwrite: bool = False
     keep_temp: bool = False
     cookies_file: Path | None = None
