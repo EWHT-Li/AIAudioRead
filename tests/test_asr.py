@@ -1,3 +1,4 @@
+import wave
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -71,6 +72,21 @@ def test_invalid_engine_segment_is_reported() -> None:
 
     assert len(result.segments) == 1
     assert len(result.warnings) == 1
+
+
+def test_installed_pyav_can_decode_faster_whisper_audio(tmp_path: Path) -> None:
+    from faster_whisper.audio import decode_audio
+
+    audio_path = tmp_path / "silence.wav"
+    with wave.open(str(audio_path), "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(16000)
+        wav_file.writeframes(b"\x00\x00" * 1600)
+
+    audio = decode_audio(str(audio_path), sampling_rate=16000)
+
+    assert audio.shape == (1600,)
 
 
 def test_no_valid_speech_returns_empty_result() -> None:
