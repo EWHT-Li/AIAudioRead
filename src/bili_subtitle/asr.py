@@ -15,6 +15,18 @@ ModelFactory = Callable[[AsrConfig], Any]
 RuntimeChecker = Callable[[AsrConfig], None]
 
 
+def cuda_is_available() -> bool:
+    """Return whether CTranslate2 can use a CUDA device with float16 support."""
+    try:
+        ctranslate2 = importlib.import_module("ctranslate2")
+        return (
+            ctranslate2.get_cuda_device_count() > 0
+            and "float16" in ctranslate2.get_supported_compute_types("cuda")
+        )
+    except Exception:
+        return False
+
+
 class FasterWhisperRecognizer:
     def __init__(
         self,

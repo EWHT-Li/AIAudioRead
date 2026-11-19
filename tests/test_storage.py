@@ -82,9 +82,7 @@ def test_legacy_cpu_result_can_resume_after_auto_device_switch(
 
     gpu_options = cpu_options.model_copy(
         update={
-            "asr": cpu_options.asr.model_copy(
-                update={"device": "cuda", "compute_type": "float16"}
-            )
+            "asr": cpu_options.asr.model_copy(update={"device": "cuda", "compute_type": "float16"})
         }
     )
 

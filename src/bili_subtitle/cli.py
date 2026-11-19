@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from rich.console import Console
 from rich.table import Table
 
-from bili_subtitle.asr import FasterWhisperRecognizer
+from bili_subtitle.asr import FasterWhisperRecognizer, cuda_is_available
 from bili_subtitle.audio import FFmpegConverter
 from bili_subtitle.compose import compose_file
 from bili_subtitle.errors import AppError, InputError
@@ -36,6 +36,7 @@ error_console = Console(stderr=True)
 
 
 class DeviceChoice(StrEnum):
+    AUTO = "auto"
     CPU = "cpu"
     CUDA = "cuda"
 
@@ -108,7 +109,9 @@ def extract_video(
     ] = 1,
     language: Annotated[str | None, typer.Option("--lang")] = None,
     asr_mode: Annotated[AsrMode, typer.Option("--asr-mode")] = AsrMode.AUTO,
-    device: Annotated[DeviceChoice, typer.Option("--device")] = DeviceChoice.CPU,
+    device: Annotated[
+        DeviceChoice, typer.Option("--device", help="auto 自动选择 CPU/CUDA")
+    ] = DeviceChoice.AUTO,
     model: Annotated[str, typer.Option("--model")] = "small",
     compute_type: Annotated[str | None, typer.Option("--compute-type")] = None,
     model_cache: Annotated[Path | None, typer.Option("--model-cache")] = None,
@@ -131,7 +134,11 @@ def extract_video(
         ref = VideoRef.parse(source)
         if page is not None:
             ref = ref.with_page(page)
-        selected_device = device.value
+        if device == DeviceChoice.AUTO:
+            selected_device = "cuda" if cuda_is_available() else "cpu"
+            console.print(f"自动选择计算设备：{selected_device}")
+        else:
+            selected_device = device.value
         asr = AsrConfig(
             model=model,
             device=selected_device,  # type: ignore[arg-type]

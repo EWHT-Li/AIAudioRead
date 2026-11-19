@@ -27,7 +27,7 @@
 - 支持失败重试、逐分 P 错误隔离、Ctrl-C 取消和临时文件清理。
 - 探测视频总分 P 数，使用 `progress.json` 记录每 P 阶段、结果、尝试次数和错误，支持断点续提。
 - 支持 `--concurrency 1..8` 的有界分 P 并发；默认 1，推荐 3，ASR 转写独立限制为 1。
-- 支持 CPU 基线配置及 CUDA 高质量配置。
+- 支持自动设备检测：未指定时优先 CUDA/float16，不可用时回退 CPU/int8；也支持显式 CPU/CUDA 配置。
 
 ### 1.3 明确不做
 
@@ -189,6 +189,10 @@ uv run bili-subtitle extract <URL-or-BV> --all-pages --concurrency 3
 uv run bili-subtitle extract <URL-or-BV> --asr-mode never
 uv run bili-subtitle extract <URL-or-BV> --asr-mode only
 
+# 默认自动选择设备；也可显式固定 CPU，避免自动切换
+uv run bili-subtitle extract <URL-or-BV> --device auto
+uv run bili-subtitle extract <URL-or-BV> --device cpu
+
 # CUDA 高质量配置
 uv run bili-subtitle extract <URL-or-BV> --asr-mode only `
   --device cuda --model large-v3 --compute-type float16
@@ -222,7 +226,7 @@ uv run bili-subtitle compose output/BV.../p001.json --paragraph-seconds 45 --tim
 | 音频工具 | **FFmpeg，直接 subprocess 调用** | 参数透明、易诊断；只有 ASR 链路需要，不用额外 Python 包装库 |
 | ASR | **faster-whisper / CTranslate2** | 本地运行、分段时间戳、VAD、CPU/GPU 均可 |
 | 音频解码兼容 | **PyAV `>=11,<19`** | faster-whisper 1.2.1 仍调用 `metadata_errors`；PyAV 19 已移除该参数，因此锁定兼容大版本 |
-| 默认 ASR 配置 | **CPU + small + int8** | 作为无 CUDA 环境的可运行基线，不承诺最佳中文准确率；后续用真实样本评估是否调整默认模型 |
+| 默认 ASR 配置 | **auto + small；CUDA→float16，CPU→int8** | 未指定设备时通过 CTranslate2 检测 CUDA 和 float16；显式 CPU/CUDA 不覆盖，small 仍是待持续评估的基线模型 |
 | 高质量配置 | **CUDA + large-v3 + float16** | 用户显式选择；启动时验证 CUDA runtime，失败不自动换设备后继续冒充原配置 |
 | 转写参数 | `beam_size=5`、`vad_filter=True`、`word_timestamps=False` | 满足段级时间轴并控制首版复杂度；语言默认自动检测，可用 `--lang` 指定 |
 | 输出 | 自定义 SRT writer + JSON | 原字幕与 ASR 共用领域模型；MVP 不输出 VTT |
@@ -356,7 +360,7 @@ output/
 }
 ```
 
-运行清单额外记录：状态、请求参数指纹、工具版本、各阶段耗时、警告、错误码和输出文件哈希；不得记录 Cookie。相同视频/分 P/语言/ASR 配置生成相同结果指纹，用于安全跳过与覆盖判断。
+运行清单额外记录：状态、请求参数指纹、工具版本、各阶段耗时、警告、错误码和输出文件哈希；不得记录 Cookie。相同视频/分 P/语言/模型等输出配置生成相同结果指纹，用于安全跳过与覆盖判断。`concurrency`、`device` 和 `compute_type` 属于运行环境，不参与新指纹，因此自动从 CPU 切换到 CUDA 不会使结果失效；读取旧结果时也兼容曾包含设备信息的旧指纹，但语言或模型变化仍需重新生成。
 
 ## 7. 异常与恢复策略
 
@@ -425,7 +429,7 @@ ASR 的字错率阈值目前不虚构固定数字：先用目标视频类型建�
 
 ```powershell
 uv run pytest --cov=bili_subtitle --cov-report=term-missing
-# 76 passed，总覆盖率 86.78%
+# 81 passed，总覆盖率 86.95%
 
 uv run ruff check .
 uv run mypy src
@@ -435,6 +439,8 @@ uv run bili-subtitle inspect BV1GJ411x7h7
 真实只读探测已成功取得公开视频元数据；faster-whisper CPU 前置检查通过。还验证了无字幕且禁止 ASR 时返回 `NO_SUBTITLE`，以及默认 ASR 在 FFmpeg 缺失时于下载音频前返回 `FFMPEG_NOT_FOUND`。修复全 P 探测后，`BV1AJen6SEVQ` 已确认共有 70 个分 P，完整解析到第 1～70 集；单 P 重跑生成 `progress.json` 后，也正确保留 `total_pages: 70` 和已校验跳过状态。自动化测试覆盖了首轮部分失败、第二轮跳过成功项并续提失败项的行为；真实视频目前仅完成第 1 集，尚未启动全部 70 集的批量转写。并发测试验证了 3 个分 P 下载确实重叠、ASR 最大并发保持 1、结果按 P 号排列、账本并发更新有效，以及从串行切换到 3 并发仍能复用成功结果。
 
 FFmpeg 9.0.2 已安装到 `D:\ALiSoft\Program\FFmpeg`，安装包 SHA-256 校验通过，实际生成的测试 WAV 经 ffprobe 验证为 16 kHz、单声道，项目 `FFmpegConverter.preflight()` 也已通过。`D:\ALiSoft\Program\FFmpeg\bin` 已加入当前用户 PATH，已打开的终端需重新打开才能直接识别 `ffmpeg`。
+
+本机 RTX 5060 Ti 16 GB 已通过 CTranslate2 CUDA 检测，并完成 faster-whisper `small` 的 CUDA/float16 模型加载和短音频转写测试。CLI 默认 `--device auto` 会自动选择可用 CUDA，否则回退 CPU；自动选择及旧 CPU 指纹迁移均有回归测试。
 
 真实完整闭环已使用 `BV1AJen6SEVQ` 第 1 分 P 验证：视频时长 118.677 秒，无可用字幕，程序完成音轨下载、FFmpeg 转码和 faster-whisper `small`/CPU 转写，最终生成 22 个有效英文字幕段，末段结束于 117.920 秒，结果位于 `output/BV1AJen6SEVQ/`。该视频标题为中文但语音主要为英文；强制 `--lang zh` 会产生明显误识别，最终使用 `--lang en` 才得到连贯结果，因此实际使用时应按语音而非标题选择语言，或省略 `--lang` 让引擎自动检测。同一结果 JSON 已通过 `compose` 实际生成 `p001.transcript.md`，包含视频关键字段和聚合正文。
 

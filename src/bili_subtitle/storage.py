@@ -65,28 +65,79 @@ class ResultStore:
             raw_dir=video_dir / "raw",
         )
 
-    def fingerprint(self, part: VideoPart, options: ExtractionOptions) -> str:
+    def _fingerprint(
+        self,
+        part: VideoPart,
+        options: ExtractionOptions,
+        *,
+        legacy: bool,
+    ) -> str:
+        exclude = {"model_cache"} if legacy else {"model_cache", "device", "compute_type"}
         payload = {
-            "schema_version": 1,
+            "schema_version": 1 if legacy else 2,
             "bvid": part.bvid,
             "cid": part.cid,
             "page": part.page,
             "language": options.language,
             "asr_mode": options.asr_mode.value,
-            "asr": options.asr.model_dump(
-                mode="json",
-                exclude={"model_cache"},
-            ),
+            "asr": options.asr.model_dump(mode="json", exclude=exclude),
         }
         canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def fingerprint(self, part: VideoPart, options: ExtractionOptions) -> str:
+        return self._fingerprint(part, options, legacy=False)
+
+    def _legacy_fingerprint(self, part: VideoPart, options: ExtractionOptions) -> str:
+        return self._fingerprint(part, options, legacy=True)
+
+    def _legacy_fingerprints(self, part: VideoPart, options: ExtractionOptions) -> set[str]:
+        runtime_configs: set[tuple[str, str]] = {
+            (options.asr.device, options.asr.compute_type),
+            ("cpu", "int8"),
+            ("cuda", "float16"),
+        }
+        try:
+            transcript = Transcript.model_validate_json(
+                self.paths(part).transcript_path.read_bytes()
+            )
+            if transcript.subtitle.device is not None:
+                runtime_configs.add(
+                    (
+                        transcript.subtitle.device,
+                        str(
+                            transcript.subtitle.parameters.get(
+                                "compute_type", options.asr.compute_type
+                            )
+                        ),
+                    )
+                )
+        except (OSError, ValueError):
+            pass
+
+        fingerprints: set[str] = set()
+        for device, compute_type in runtime_configs:
+            legacy_options = options.model_copy(
+                update={
+                    "asr": options.asr.model_copy(
+                        update={"device": device, "compute_type": compute_type}
+                    )
+                }
+            )
+            fingerprints.add(self._legacy_fingerprint(part, legacy_options))
+        return fingerprints
 
     def find_reusable(self, part: VideoPart, options: ExtractionOptions) -> StoredOutput | None:
         paths = self.paths(part)
         try:
             manifest = RunManifest.model_validate_json(paths.manifest_path.read_bytes())
-            if manifest.status != RunStatus.SUCCEEDED or manifest.fingerprint != self.fingerprint(
-                part, options
+            accepted_fingerprints = {
+                self.fingerprint(part, options),
+                *self._legacy_fingerprints(part, options),
+            }
+            if (
+                manifest.status != RunStatus.SUCCEEDED
+                or manifest.fingerprint not in accepted_fingerprints
             ):
                 return None
             expected = {
